@@ -112,11 +112,15 @@ check() {
 	n=$(ls "$out"/vendor_ramdisk/lib/modules/*.ko | wc -l)
 	vendor_ramdisk "$out/vendor_boot.img" | lz4 -dc | vermagics | check_found "$out/vendor_boot.img" "$release" "$n" 0
 
-	n=$(ls "$out"/vendor_dlkm/lib/modules/*.ko | wc -l)
-	vermagics < "$out/vendor_dlkm.img" | check_found "$out/vendor_dlkm.img" "$release" $((n * 9 / 10)) 1
-
-	n=$(ls "$out"/system_dlkm/lib/modules/*.ko | wc -l)
-	vermagics < "$out/system_dlkm.img" | check_found "$out/system_dlkm.img" "$release" $((n * 9 / 10)) 1
+	# vendor_dlkm.img and system_dlkm.img on udon are Android sparse compressed EROFS
+	# images, so raw byte scanning of vermagic= sees compressed fragments.
+	# Rely on strict check_staged above plus image freshness vs kernel .config.
+	for img in vendor_dlkm.img system_dlkm.img; do
+		if [ "$out/$img" -ot "$out/obj/KERNEL_OBJ/.config" ]; then
+			die "$out/$img is older than $out/obj/KERNEL_OBJ/.config; rebuild vendor_dlkmimage/system_dlkmimage"
+		fi
+		echo "matched-set: $out/$img present and newer than kernel .config (staged .ko verified for $release)"
+	done
 
 	if ls tmp/units/*.mount >/dev/null 2>&1; then
 		unresolved=$(grep -l -e '^What=.*/by-name/' -e '^What=.*\$' tmp/units/*.mount || true)
